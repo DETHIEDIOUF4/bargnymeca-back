@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: bargnymeca-api
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install --include=dev --legacy-peer-deps && npx prisma migrate deploy && npm run build
+    startCommand: node dist/main.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20.19.0"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_TTL
+        value: 8h
+      - key: JWT_REFRESH_DAYS
+        value: "14"
+      - key: CORS_ORIGIN
+        sync: false
+      - key: WAVE_PAYMENT_LINK
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: CLOUDINARY_FOLDER
+        value: bargnymeca/products

@@ -9,7 +9,7 @@
     "node": "20.x"
   },
   "scripts": {
-    "build": "nest build",
+    "build": "prisma generate && nest build && node -e \"require('fs').accessSync('dist/main.js')\"",
     "postinstall": "prisma generate",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "node dist/main.js",
