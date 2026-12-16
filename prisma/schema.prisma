@@ -1,0 +1,600 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  DIAGNOSTICIAN
+  ADMIN
+  STOCK_MANAGER
+  COMMERCIAL
+  SUPER_ADMIN
+}
+
+enum DiagnosticianStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum InterventionType {
+  HOME
+  GARAGE
+}
+
+enum SlotStatus {
+  AVAILABLE
+  HELD
+  BOOKED
+  BLOCKED
+}
+
+enum AppointmentStatus {
+  PENDING_PAYMENT
+  AWAITING_VALIDATION
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum AppointmentPaymentStatus {
+  UNPAID
+  PENDING
+  DECLARED
+  VERIFIED
+  REJECTED
+  REFUNDED
+}
+
+enum PaymentProvider {
+  WAVE
+}
+
+enum PaymentStatus {
+  PENDING
+  DECLARED
+  VERIFIED
+  REJECTED
+  REFUND_PENDING
+  REFUNDED
+}
+
+enum AvailabilityType {
+  IN_STOCK
+  ON_ORDER
+  OUT_OF_STOCK
+}
+
+enum MovementType {
+  IN
+  OUT
+  ADJUSTMENT
+}
+
+enum OrderStatus {
+  PENDING
+  QUOTE_REQUESTED
+  QUOTE_SENT
+  AWAITING_PAYMENT
+  PAID
+  PROCESSING
+  READY
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum DeliveryType {
+  PICKUP
+  DELIVERY
+}
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+}
+
+model User {
+  id           String   @id @default(uuid())
+  firstName    String   @map("first_name")
+  lastName     String   @map("last_name")
+  email        String   @unique
+  phone        String   @unique
+  passwordHash String   @map("password_hash")
+  role         UserRole @default(CUSTOMER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  customerProfile     CustomerProfile?
+  diagnostician       Diagnostician?
+  refreshTokens       RefreshToken[]
+  passwordResets      PasswordReset[]
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+  verifiedPayments    Payment[]            @relation("PaymentVerifier")
+  inventoryMovements  InventoryMovement[]
+  quotesCreated       Quote[]              @relation("QuoteCreator")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model PasswordReset {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_resets")
+}
+
+model CustomerProfile {
+  id           String  @id @default(uuid())
+  userId       String  @unique @map("user_id")
+  address      String?
+  zoneId       String? @map("zone_id")
+  city         String?
+  neighborhood String?
+  user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  zone         Zone?   @relation(fields: [zoneId], references: [id])
+  vehicles     Vehicle[]
+  appointments Appointment[]
+  orders       Order[]
+  quotes       Quote[]
+  carts        Cart[]
+
+  @@map("customer_profiles")
+}
+
+model Diagnostician {
+  id              String               @id @default(uuid())
+  userId          String               @unique @map("user_id")
+  biography       String?
+  experienceYears Int?                 @map("experience_years")
+  skills          String[]             @default([])
+  isAvailable     Boolean              @default(true) @map("is_available")
+  status          DiagnosticianStatus  @default(PENDING)
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  user            User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  garages         DiagnosticianGarage[]
+  availabilityRules AvailabilityRule[]
+  timeSlots       TimeSlot[]
+  appointments    Appointment[]
+
+  @@map("diagnosticians")
+}
+
+model Zone {
+  id          String   @id @default(uuid())
+  name        String
+  code        String   @unique
+  description String?
+  extraFee    Int      @default(0) @map("extra_fee")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  garages     Garage[]
+  prices      ZonePrice[]
+  customers   CustomerProfile[]
+  appointments Appointment[]
+
+  @@map("zones")
+}
+
+model Garage {
+  id          String   @id @default(uuid())
+  name        String
+  address     String
+  zoneId      String   @map("zone_id")
+  phone       String?
+  latitude    Decimal? @db.Decimal(10, 7)
+  longitude   Decimal? @db.Decimal(10, 7)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  zone        Zone     @relation(fields: [zoneId], references: [id])
+  diagnosticians DiagnosticianGarage[]
+  timeSlots   TimeSlot[]
+  appointments Appointment[]
+
+  @@map("garages")
+}
+
+model DiagnosticianGarage {
+  diagnosticianId String @map("diagnostician_id")
+  garageId        String @map("garage_id")
+  diagnostician   Diagnostician @relation(fields: [diagnosticianId], references: [id], onDelete: Cascade)
+  garage          Garage @relation(fields: [garageId], references: [id], onDelete: Cascade)
+
+  @@id([diagnosticianId, garageId])
+  @@map("diagnostician_garages")
+}
+
+model DiagnosticService {
+  id              String   @id @default(uuid())
+  name            String
+  slug            String   @unique
+  description     String
+  imageUrl        String?  @map("image_url")
+  durationMinutes Int      @map("duration_minutes")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  prices          ZonePrice[]
+  appointments    Appointment[]
+
+  @@map("diagnostic_services")
+}
+
+model ZonePrice {
+  id               String           @id @default(uuid())
+  zoneId           String           @map("zone_id")
+  serviceId        String           @map("service_id")
+  interventionType InterventionType @map("intervention_type")
+  price            Int
+  validFrom        DateTime         @default(now()) @map("valid_from")
+  validUntil       DateTime?        @map("valid_until")
+  isActive         Boolean          @default(true) @map("is_active")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+  zone             Zone             @relation(fields: [zoneId], references: [id])
+  service          DiagnosticService @relation(fields: [serviceId], references: [id])
+
+  @@index([zoneId, serviceId, interventionType])
+  @@map("zone_prices")
+}
+
+model AvailabilityRule {
+  id               String        @id @default(uuid())
+  diagnosticianId  String        @map("diagnostician_id")
+  dayOfWeek        Int           @map("day_of_week")
+  startTime        String        @map("start_time")
+  endTime          String        @map("end_time")
+  durationMinutes  Int           @map("duration_minutes")
+  breakMinutes     Int           @default(0) @map("break_minutes")
+  isActive         Boolean       @default(true) @map("is_active")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  diagnostician    Diagnostician @relation(fields: [diagnosticianId], references: [id], onDelete: Cascade)
+
+  @@index([diagnosticianId, dayOfWeek])
+  @@map("availability_rules")
+}
+
+model TimeSlot {
+  id               String        @id @default(uuid())
+  diagnosticianId  String        @map("diagnostician_id")
+  garageId         String?       @map("garage_id")
+  startAt          DateTime      @map("start_at")
+  endAt            DateTime      @map("end_at")
+  status           SlotStatus    @default(AVAILABLE)
+  bookingExpiresAt DateTime?     @map("booking_expires_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  diagnostician    Diagnostician @relation(fields: [diagnosticianId], references: [id], onDelete: Cascade)
+  garage           Garage?       @relation(fields: [garageId], references: [id])
+  appointment      Appointment?
+
+  @@index([diagnosticianId, startAt])
+  @@index([status, startAt])
+  @@map("time_slots")
+}
+
+model Vehicle {
+  id           String          @id @default(uuid())
+  customerId   String          @map("customer_id")
+  brand        String
+  model        String
+  year         Int
+  engine       String?
+  registration String?
+  mileage      Int?
+  photoUrl     String?         @map("photo_url")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+  customer     CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@map("vehicles")
+}
+
+model Appointment {
+  id                  String                    @id @default(uuid())
+  reference           String                    @unique
+  customerId          String                    @map("customer_id")
+  diagnosticianId     String                    @map("diagnostician_id")
+  vehicleId           String                    @map("vehicle_id")
+  serviceId           String                    @map("service_id")
+  zoneId              String                    @map("zone_id")
+  garageId            String?                   @map("garage_id")
+  timeSlotId          String                    @unique @map("time_slot_id")
+  interventionType    InterventionType          @map("intervention_type")
+  interventionAddress String?                   @map("intervention_address")
+  city                String?
+  neighborhood        String?
+  contactPhone        String?                   @map("contact_phone")
+  guestDeviceId       String?                   @map("guest_device_id")
+  guestName           String?                   @map("guest_name")
+  notes               String?
+  price               Int
+  paymentStatus       AppointmentPaymentStatus  @default(UNPAID) @map("payment_status")
+  status              AppointmentStatus         @default(PENDING_PAYMENT)
+  problemDescription  String                    @map("problem_description")
+  adminComment        String?                   @map("admin_comment")
+  cancelledAt         DateTime?                 @map("cancelled_at")
+  createdAt           DateTime                  @default(now()) @map("created_at")
+  updatedAt           DateTime                  @updatedAt @map("updated_at")
+  customer            CustomerProfile           @relation(fields: [customerId], references: [id])
+  diagnostician       Diagnostician             @relation(fields: [diagnosticianId], references: [id])
+  vehicle             Vehicle                   @relation(fields: [vehicleId], references: [id])
+  service             DiagnosticService         @relation(fields: [serviceId], references: [id])
+  zone                Zone                      @relation(fields: [zoneId], references: [id])
+  garage              Garage?                   @relation(fields: [garageId], references: [id])
+  timeSlot            TimeSlot                  @relation(fields: [timeSlotId], references: [id])
+  payment             Payment?
+  report              DiagnosticReport?
+
+  @@index([customerId, createdAt])
+  @@index([guestDeviceId])
+  @@index([status])
+  @@map("appointments")
+}
+
+model DiagnosticReport {
+  id               String      @id @default(uuid())
+  appointmentId    String      @unique @map("appointment_id")
+  summary          String
+  findings         String?
+  recommendations  String?
+  attachments      String[]    @default([])
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+  appointment      Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@map("diagnostic_reports")
+}
+
+model Payment {
+  id                   String         @id @default(uuid())
+  reference            String         @unique
+  appointmentId        String?        @unique @map("appointment_id")
+  orderId              String?        @unique @map("order_id")
+  amount               Int
+  currency             String         @default("XOF")
+  provider             PaymentProvider @default(WAVE)
+  paymentLink          String?        @map("payment_link")
+  transactionReference String?        @unique @map("transaction_reference")
+  proofUrl             String?        @map("proof_url")
+  declaredAt           DateTime?      @map("declared_at")
+  status               PaymentStatus  @default(PENDING)
+  verifiedById         String?        @map("verified_by")
+  verifiedAt           DateTime?      @map("verified_at")
+  createdAt            DateTime       @default(now()) @map("created_at")
+  updatedAt            DateTime       @updatedAt @map("updated_at")
+  appointment          Appointment?   @relation(fields: [appointmentId], references: [id])
+  order                Order?         @relation(fields: [orderId], references: [id])
+  verifiedBy           User?          @relation("PaymentVerifier", fields: [verifiedById], references: [id])
+
+  @@map("payments")
+}
+
+model Category {
+  id          String     @id @default(uuid())
+  name        String
+  slug        String     @unique
+  description String?
+  parentId    String?    @map("parent_id")
+  isActive    Boolean    @default(true) @map("is_active")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryTree")
+  products    Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id               String           @id @default(uuid())
+  categoryId       String           @map("category_id")
+  name             String
+  slug             String           @unique
+  reference        String           @unique
+  brand            String
+  description      String
+  purchasePrice    Int              @map("purchase_price")
+  sellingPrice     Int              @map("selling_price")
+  stockQuantity    Int              @default(0) @map("stock_quantity")
+  minStock         Int              @default(2) @map("min_stock")
+  availabilityType AvailabilityType @default(IN_STOCK) @map("availability_type")
+  isActive         Boolean          @default(true) @map("is_active")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+  category         Category         @relation(fields: [categoryId], references: [id])
+  images           ProductImage[]
+  compatibilities  ProductCompatibility[]
+  movements        InventoryMovement[]
+  cartItems        CartItem[]
+  orderItems       OrderItem[]
+
+  @@index([categoryId])
+  @@index([brand])
+  @@index([isActive, createdAt])
+  @@map("products")
+}
+
+model ProductImage {
+  id        String  @id @default(uuid())
+  productId String  @map("product_id")
+  imageUrl  String  @map("image_url")
+  isPrimary Boolean @default(false) @map("is_primary")
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_images")
+}
+
+model ProductCompatibility {
+  id        String  @id @default(uuid())
+  productId String  @map("product_id")
+  brand     String
+  model     String
+  yearFrom  Int     @map("year_from")
+  yearTo    Int     @map("year_to")
+  engine    String?
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("product_compatibilities")
+}
+
+model InventoryMovement {
+  id           String       @id @default(uuid())
+  productId    String       @map("product_id")
+  movementType MovementType @map("movement_type")
+  quantity     Int
+  reason       String
+  createdById  String       @map("created_by")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  product      Product      @relation(fields: [productId], references: [id])
+  createdBy    User         @relation(fields: [createdById], references: [id])
+
+  @@map("inventory_movements")
+}
+
+model Cart {
+  id         String          @id @default(uuid())
+  customerId String          @map("customer_id")
+  createdAt  DateTime        @default(now()) @map("created_at")
+  updatedAt  DateTime        @updatedAt @map("updated_at")
+  customer   CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  items      CartItem[]
+
+  @@index([customerId])
+  @@map("carts")
+}
+
+model CartItem {
+  id        String  @id @default(uuid())
+  cartId    String  @map("cart_id")
+  productId String  @map("product_id")
+  quantity  Int
+  cart      Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id])
+
+  @@unique([cartId, productId])
+  @@map("cart_items")
+}
+
+model Order {
+  id              String          @id @default(uuid())
+  reference       String          @unique
+  customerId      String          @map("customer_id")
+  subtotal        Int
+  deliveryFee     Int             @default(0) @map("delivery_fee")
+  total           Int
+  status          OrderStatus     @default(PENDING)
+  deliveryType    DeliveryType    @map("delivery_type")
+  deliveryAddress String?         @map("delivery_address")
+  comment         String?
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+  customer        CustomerProfile @relation(fields: [customerId], references: [id])
+  items           OrderItem[]
+  payment         Payment?
+  quotes          Quote[]
+
+  @@index([customerId, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id         String  @id @default(uuid())
+  orderId    String  @map("order_id")
+  productId  String  @map("product_id")
+  quantity   Int
+  unitPrice  Int     @map("unit_price")
+  totalPrice Int     @map("total_price")
+  order      Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product    Product @relation(fields: [productId], references: [id])
+
+  @@map("order_items")
+}
+
+model Quote {
+  id          String      @id @default(uuid())
+  customerId  String      @map("customer_id")
+  orderId     String?     @map("order_id")
+  reference   String      @unique
+  description String
+  totalAmount Int         @map("total_amount")
+  status      QuoteStatus @default(DRAFT)
+  validUntil  DateTime    @map("valid_until")
+  createdById String      @map("created_by")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  customer    CustomerProfile @relation(fields: [customerId], references: [id])
+  order       Order?      @relation(fields: [orderId], references: [id])
+  createdBy   User        @relation("QuoteCreator", fields: [createdById], references: [id])
+
+  @@map("quotes")
+}
+
+model Notification {
+  id        String               @id @default(uuid())
+  userId    String               @map("user_id")
+  title     String
+  message   String
+  channel   NotificationChannel  @default(IN_APP)
+  isRead    Boolean              @default(false) @map("is_read")
+  createdAt DateTime             @default(now()) @map("created_at")
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?  @map("user_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  oldValues  Json?    @map("old_values")
+  newValues  Json?    @map("new_values")
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User?    @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
